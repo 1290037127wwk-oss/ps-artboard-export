@@ -533,13 +533,84 @@ function ABX_isolateTopByIndex(dup, keepIndex) {
   if (!layers[keepIndex].visible) ABX_setLayerIdsVisible([keepId], true);
 }
 
+function ABX_deleteHiddenTopLayers(dup) {
+  var hideIds = [];
+  for (var i = dup.layers.length - 1; i >= 0; i--) {
+    if (!dup.layers[i].visible) {
+      hideIds.push(dup.layers[i].id);
+    }
+  }
+  if (!hideIds.length) return;
+  try {
+    var desc = new ActionDescriptor();
+    var list = new ActionList();
+    for (var j = 0; j < hideIds.length; j++) {
+      var ref = new ActionReference();
+      ref.putIdentifier(ABX_s2t("layer"), hideIds[j]);
+      list.putReference(ref);
+      ref = null;
+    }
+    desc.putList(ABX_s2t("null"), list);
+    executeAction(charIDToTypeID("Dlt "), desc, DialogModes.NO);
+    list = null;
+    desc = null;
+  } catch (eDel) {
+    for (var k = dup.layers.length - 1; k >= 0; k--) {
+      if (!dup.layers[k].visible) {
+        try { dup.layers[k].remove(); } catch (eRem) {}
+      }
+    }
+  }
+}
+
+function ABX_ungroupArtboard(layer) {
+  try {
+    app.activeDocument.activeLayer = layer;
+    var ref = new ActionReference();
+    ref.putEnumerated(ABX_s2t("layer"), ABX_s2t("ordinal"), ABX_s2t("targetEnum"));
+    var desc = new ActionDescriptor();
+    desc.putReference(ABX_s2t("null"), ref);
+    executeAction(ABX_s2t("ungroupLayersEvent"), desc, DialogModes.NO);
+    ref = null;
+    desc = null;
+  } catch (eUng) {}
+}
+
 function ABX_cropRect(dup, rect) {
+  var left = Math.round(rect.left);
+  var top = Math.round(rect.top);
+  var right = Math.round(rect.right);
+  var bottom = Math.round(rect.bottom);
+  var targetW = right - left;
+  var targetH = bottom - top;
+  var beforeW = Math.round(dup.width.as("px"));
+  var beforeH = Math.round(dup.height.as("px"));
+
   dup.crop([
-    new UnitValue(rect.left, "px"),
-    new UnitValue(rect.top, "px"),
-    new UnitValue(rect.right, "px"),
-    new UnitValue(rect.bottom, "px")
+    new UnitValue(left, "px"),
+    new UnitValue(top, "px"),
+    new UnitValue(right, "px"),
+    new UnitValue(bottom, "px")
   ]);
+
+  // Extra safeguard for PS 2020 (21.0.2): only retry with AM Crop (Dlt=true) if dup.crop left canvas unchanged
+  var curW = Math.round(dup.width.as("px"));
+  var curH = Math.round(dup.height.as("px"));
+  if ((Math.abs(curW - targetW) > 1 || Math.abs(curH - targetH) > 1) && curW === beforeW && curH === beforeH) {
+    var c2t = charIDToTypeID;
+    var desc = new ActionDescriptor();
+    var rdesc = new ActionDescriptor();
+    rdesc.putUnitDouble(c2t("Top "), c2t("#Pxl"), top);
+    rdesc.putUnitDouble(c2t("Left"), c2t("#Pxl"), left);
+    rdesc.putUnitDouble(c2t("Btom"), c2t("#Pxl"), bottom);
+    rdesc.putUnitDouble(c2t("Rght"), c2t("#Pxl"), right);
+    desc.putObject(c2t("T   "), c2t("Rctn"), rdesc);
+    desc.putUnitDouble(c2t("Angl"), c2t("#Ang"), 0);
+    desc.putBoolean(c2t("Dlt "), true);
+    executeAction(c2t("Crop"), desc, DialogModes.NO);
+    rdesc = null;
+    desc = null;
+  }
 }
 
 function ABX_closeSession() {
@@ -582,7 +653,7 @@ function ABX_beginExport(jsonStr) {
     }
     var outFolder = new Folder(req.folder);
     if (!outFolder.exists) {
-      return ABX_toJSON({ ok: false, error: "导出文件夹不存在，请重新选择" });
+      return ABX_toJSON({ ok: false, missingFolder: true, error: "导出文件夹已不存在或已被删除，请重新选择" });
     }
 
     app.preferences.rulerUnits = Units.PIXELS;
@@ -672,11 +743,39 @@ function ABX_exportNext(jsonStr) {
       } catch (eIso) {
         ABX_isolateByPath(dup.layers, plan.layerPath);
       }
-      // Ensure activeLayer points to the visible target before mergeVisibleLayers()
-      try { dup.activeLayer = dup.layers[plan.layerPath[0]]; } catch (eAct) {}
-      // Collapse visible artboard into a flat pixel layer so pasteboard bounds never leak into crop/saveAs
-      dup.mergeVisibleLayers();
-      ABX_cropRect(dup, plan.abRect);
+      if (s.fmt === "jpg") {
+        // JPG has no transparency: flatten() strips ALL artboards (including hidden ones) while keeping exact global coordinates
+        // Force white background swatch temporarily so transparent areas don't inherit a random user swatch color
+        var origBg = app.backgroundColor;
+        try {
+          var white = new SolidColor();
+          white.rgb.red = 255;
+          white.rgb.green = 255;
+          white.rgb.blue = 255;
+          app.backgroundColor = white;
+          dup.flatten();
+        } finally {
+          try { app.backgroundColor = origBg; } catch (eBg) {}
+        }
+        ABX_cropRect(dup, plan.abRect);
+      } else {
+        // PNG needs transparency: merge visible, delete hidden artboards, ungroup any surviving artboard, then crop
+        var origW = Math.round(dup.width.as("px"));
+        var origH = Math.round(dup.height.as("px"));
+        var cropRect = plan.abRect;
+        try { dup.activeLayer = dup.layers[plan.layerPath[0]]; } catch (eAct) {}
+        dup.mergeVisibleLayers();
+        ABX_deleteHiddenTopLayers(dup);
+        for (var ai = dup.layers.length - 1; ai >= 0; ai--) {
+          if (ABX_isArtboardLayer(dup.layers[ai])) {
+            if (Math.round(dup.width.as("px")) !== origW || Math.round(dup.height.as("px")) !== origH) {
+              try { cropRect = ABX_getArtboardRect(dup.layers[ai].id); } catch (eRct) {}
+            }
+            ABX_ungroupArtboard(dup.layers[ai]);
+          }
+        }
+        ABX_cropRect(dup, cropRect);
+      }
     } else if (s.mode === "layer") {
       if (plan.layerPath.length === 1) {
         try {
@@ -705,6 +804,13 @@ function ABX_exportNext(jsonStr) {
     var outName = safe + "." + s.fmt;
     s.used[outName.toLowerCase()] = true;
 
+    var checkDir = new Folder(s.folderPath);
+    if (!checkDir.exists) {
+      checkDir = null;
+      return ABX_toJSON({ ok: false, missingFolder: true, error: "导出文件夹已不存在或已被删除，请重新选择" });
+    }
+    checkDir = null;
+
     var tSave = new Date().getTime();
     outFile = new File(s.folderPath + "/" + outName);
     if (s.fmt === "png") {
@@ -722,6 +828,10 @@ function ABX_exportNext(jsonStr) {
       jpgOpts = null;
     }
     s.timing.save += (new Date().getTime() - tSave);
+
+    if (!outFile.exists) {
+      throw new Error("文件未写入磁盘，请检查导出文件夹是否存在");
+    }
 
     var key = plan.id + "|" + plan.name;
     var tagWarning = "";
