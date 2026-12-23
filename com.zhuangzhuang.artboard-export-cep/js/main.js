@@ -5,7 +5,21 @@
     return document.getElementById(id);
   }
 
-  var curFmt = "png";
+  function loadFormat() {
+    try {
+      return localStorage.getItem("cep_artboard_fmt") === "jpg" ? "jpg" : "png";
+    } catch (e) {
+      return "png";
+    }
+  }
+
+  function setFormat(fmt) {
+    curFmt = fmt === "jpg" ? "jpg" : "png";
+    try { localStorage.setItem("cep_artboard_fmt", curFmt); } catch (e) {}
+    updateFormatUI();
+  }
+
+  var curFmt = loadFormat();
   var tagAI = false;
   var skipHiddenArtboards = true;
   var plainMode = "canvas"; // "canvas" | "groups" | "selected"
@@ -120,6 +134,14 @@
     });
   }
 
+  function clearFolderUI() {
+    folderPath = "";
+    var pathEl = $("path");
+    pathEl.textContent = "未选择文件夹";
+    pathEl.title = "";
+    pathEl.classList.add("empty");
+  }
+
   function setFolderPath(p) {
     folderPath = p;
     var pathEl = $("path");
@@ -213,8 +235,8 @@
     if (!isExporting && !pendingSession) refreshDocStatus();
   };
 
-  $("fmtPng").onclick = function () { if (!isExporting) { curFmt = "png"; updateFormatUI(); } };
-  $("fmtJpg").onclick = function () { if (!isExporting) { curFmt = "jpg"; updateFormatUI(); } };
+  $("fmtPng").onclick = function () { if (!isExporting) setFormat("png"); };
+  $("fmtJpg").onclick = function () { if (!isExporting) setFormat("jpg"); };
 
   $("tagRow").onclick = function () {
     if (isExporting) return;
@@ -411,6 +433,7 @@
       tagKeys: tagKeys || []
     }).then(function (beginRes) {
       if (!beginRes || !beginRes.ok) {
+        if (beginRes && beginRes.missingFolder) clearFolderUI();
         throw new Error((beginRes && beginRes.error) ? beginRes.error : "导出初始化失败");
       }
 
@@ -423,6 +446,7 @@
         index++;
         return callHost("ABX_exportNext", { index: cur }).then(function (res) {
           if (!res || !res.ok) {
+            if (res && res.missingFolder) clearFolderUI();
             failed.push((res && res.error) ? res.error : (item.name + "：导出失败"));
             return;
           }
@@ -463,17 +487,24 @@
       showMsg("请先选择导出文件夹", "err");
       return;
     }
-    callHost("ABX_collectTargets", request).then(function (res) {
-      if (!res || !res.ok) {
-        showMsg((res && res.error) ? res.error : "读取文档失败", "err");
-        refreshDocStatus();
+    callHost("ABX_checkFolder", { path: folderPath }).then(function (fRes) {
+      if (!fRes || !fRes.ok || !fRes.exists) {
+        clearFolderUI();
+        showMsg("导出文件夹已不存在或已被删除，请重新选择", "err");
         return;
       }
-      if (tagAI) {
-        openChecklist(res);
-        return;
-      }
-      runExport(res, []);
+      return callHost("ABX_collectTargets", request).then(function (res) {
+        if (!res || !res.ok) {
+          showMsg((res && res.error) ? res.error : "读取文档失败", "err");
+          refreshDocStatus();
+          return;
+        }
+        if (tagAI) {
+          openChecklist(res);
+          return;
+        }
+        runExport(res, []);
+      });
     }).catch(function (e) {
       showMsg("出错：" + e.message, "err");
     });
