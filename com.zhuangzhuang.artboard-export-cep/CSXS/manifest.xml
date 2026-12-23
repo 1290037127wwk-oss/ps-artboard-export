@@ -5,7 +5,7 @@
   ExtensionBundleName="画板导出"
   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
   <ExtensionList>
-    <Extension Id="com.zhuangzhuang.artboard-export-cep.panel" Version="1.2.3" />
+    <Extension Id="com.zhuangzhuang.artboard-export-cep.panel" Version="1.4.1" />
   </ExtensionList>
   <ExecutionEnvironment>
     <HostList>
