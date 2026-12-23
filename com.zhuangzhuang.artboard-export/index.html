@@ -1,31 +1,625 @@
 <!DOCTYPE html>
-<html><head><meta charset="utf-8"><style>
-*{box-sizing:border-box}
-html,body{margin:0;height:100%}
-body{font-family:sans-serif;padding:10px 14px;color:#ddd;background:#2a2a2a;font-size:12px;display:flex;flex-direction:column;overflow-y:auto}
-.card{margin-bottom:10px;background:#333;border:1px solid #444;border-radius:6px;padding:8px;display:flex;flex-direction:column;gap:6px}
-.cap{color:#999;font-size:11px}
-#path{word-break:break-all;color:#eee}
-button{width:auto;padding:8px;background:#4a4a4a;color:#fff;border:1px solid #5a5a5a;border-radius:5px;cursor:pointer;font-size:13px}
-button:hover{background:#565656}
-select{width:auto;padding:6px;background:#262626;color:#ddd;border:1px solid #4a4a4a;border-radius:5px}
-.fmt{display:flex;background:#262626;border:1px solid #4a4a4a;border-radius:6px;margin-bottom:10px}
-.fmt button{flex:1;background:transparent;border:none;padding:8px;color:#aaa}#fmtPng{border-radius:5px 0 0 5px}#fmtJpg{border-radius:0 5px 5px 0}
-.fmt button.on{background:#1473e6;color:#fff}
-.big{margin-bottom:8px;background:#1473e6;border-color:#1473e6;padding:11px;font-size:14px}
-.big:hover{background:#1a7ef5}
-.ghost{background:transparent;border-color:#555}
-#msg{color:#8fce8f;white-space:pre-wrap;overflow-y:auto;min-height:0;line-height:1.5}
-</style></head><body>
-<div class="card">
-  <div class="cap">导出到</div>
-  <div id="path">未选择文件夹</div>
-  <button id="pick">选择文件夹</button>
-  <select id="recent"><option value="">最近使用的文件夹…</option></select>
-</div>
-<div class="fmt"><button id="fmtPng" class="on">PNG</button><button id="fmtJpg">JPG</button></div>
-<button class="big" id="all">导出全部画板</button>
-<button class="ghost" id="sel">只导出选中画板</button>
-<div id="msg"></div>
-<script src="main.js"></script>
-</body></html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; height: 100%; }
+body {
+  font-family: "Microsoft YaHei UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  padding: 0;
+  color: #e2e2e2;
+  background: #2b2b2b;
+  font-size: 12px;
+  font-weight: normal;
+  line-height: 1.4;
+  display: flex;
+  flex-direction: column;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+.hidden { display: none !important; }
+
+/* Main view */
+#mainView {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+/* Top doc status bar */
+.doc-bar {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  padding: 8px 12px;
+  background: #242424;
+  border-bottom: 1px solid #383838;
+  flex-shrink: 0;
+}
+.doc-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 4px;
+  background: #6c6c6c;
+  margin-right: 7px;
+  flex-shrink: 0;
+}
+.doc-dot.ab { background: #2d8ceb; }
+.doc-dot.plain { background: #d9a043; }
+.doc-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  color: #dddddd;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  margin-right: 8px;
+}
+.doc-name.empty { color: #848484; }
+.doc-badge {
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: 3px;
+  background: #333333;
+  color: #a8a8a8;
+  border: 1px solid #454545;
+  flex-shrink: 0;
+}
+.doc-badge.ab {
+  background: #1f3652;
+  border-color: #2c5b91;
+  color: #8cc2ff;
+}
+.doc-badge.plain {
+  background: #3a3021;
+  border-color: #5c4b30;
+  color: #e6be7a;
+}
+
+/* Scrollable body inside main view */
+.panel-body {
+  display: flex;
+  flex-direction: column;
+  padding: 10px 12px 12px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.section {
+  padding-bottom: 11px;
+  margin-bottom: 11px;
+  border-bottom: 1px solid #383838;
+}
+.section.last {
+  border-bottom: none;
+  padding-bottom: 0;
+  margin-bottom: 0;
+}
+
+.sec-label {
+  font-size: 11px;
+  color: #9c9c9c;
+  margin-bottom: 6px;
+}
+
+/* Buttons base */
+button {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 6px 10px;
+  background: #383838;
+  color: #eaeaea;
+  border: 1px solid #4a4a4a;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 12px;
+  font-family: inherit;
+  text-align: center;
+}
+button:hover { background: #434343; border-color: #585858; }
+button:active { background: #303030; }
+button:disabled { opacity: 0.45; cursor: default; }
+
+/* Folder row */
+.path-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+}
+.path-box {
+  flex: 1;
+  min-width: 0;
+  height: 27px;
+  line-height: 25px;
+  padding: 0 8px;
+  background: #202020;
+  border: 1px solid #404040;
+  border-radius: 3px;
+  color: #dfdfdf;
+  font-size: 11px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  margin-right: 6px;
+}
+.path-box.empty { color: #7e7e7e; }
+.btn-pick {
+  width: auto;
+  flex-shrink: 0;
+  height: 27px;
+  padding: 0 12px;
+  font-size: 12px;
+  background: #3d3d3d;
+  border-color: #505050;
+  border-radius: 3px;
+}
+
+.select-wrap {
+  display: flex;
+  flex-direction: row;
+  width: 100%;
+  margin: 6px 0 0 0;
+  padding: 0;
+}
+select {
+  display: block;
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  height: 26px;
+  padding: 0 6px;
+  margin: 0;
+  background: #202020;
+  color: #cfcfcf;
+  border: 1px solid #404040;
+  border-radius: 3px;
+  font-size: 11px;
+  font-family: inherit;
+  outline: none;
+}
+select:focus { border-color: #2d8ceb; }
+select:disabled { opacity: 0.45; }
+
+/* Segmented controls (use divs to avoid UXP native button min-width overflow) */
+.seg {
+  display: flex;
+  flex-direction: row;
+  width: 100%;
+  background: #202020;
+  border: 1px solid #404040;
+  border-radius: 3px;
+  padding: 2px;
+  overflow: hidden;
+}
+.seg.disabled { opacity: 0.45; }
+.seg-btn {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  background: transparent;
+  border-radius: 2px;
+  padding: 5px 4px;
+  color: #a6a6a6;
+  font-size: 12px;
+  font-weight: normal;
+  line-height: 1.25;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.seg-btn:hover { color: #e6e6e6; background: #303030; }
+.seg-btn.on {
+  background: #1473e6;
+  color: #f5f5f5;
+  font-weight: normal;
+}
+.seg-btn.on:hover { background: #1d7ef0; }
+
+.seg.compact {
+  width: 104px;
+  flex-shrink: 0;
+  margin: 0;
+}
+.seg.compact .seg-btn {
+  padding: 4px 2px;
+  font-size: 12px;
+}
+
+/* Inline mini check options for non-artboard mode */
+.mode-opts {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  margin-top: 7px;
+}
+.mini-chk {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  padding: 3px 7px 3px 5px;
+  border-radius: 4px;
+  background: #1e1e1e;
+  border: 1px solid #383838;
+  margin-right: 6px;
+  margin-bottom: 2px;
+  cursor: pointer;
+}
+.mini-chk:last-child { margin-right: 0; }
+.mini-chk:hover { background: #2b2b2b; border-color: #484848; }
+.mini-chk.on { background: #1f2e40; border-color: #2f6db5; }
+.mini-chk.disabled { opacity: 0.45; cursor: default; }
+
+.mini-box {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  border: 1px solid #5e5e5e;
+  background: #181818;
+  margin-right: 5px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.mini-chk.on .mini-box {
+  background: #1473e6;
+  border-color: #2b88f5;
+}
+.mini-tick {
+  display: none;
+  width: 8px;
+  height: 8px;
+}
+.mini-chk.on .mini-tick { display: block; }
+.mini-label {
+  font-size: 11px;
+  color: #bcbcbc;
+  white-space: nowrap;
+}
+.mini-chk.on .mini-label { color: #e2eeff; }
+
+/* Clean option rows */
+.opt-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 26px;
+  margin-bottom: 8px;
+}
+.opt-row.last { margin-bottom: 0; }
+.opt-row.clickable { cursor: pointer; }
+.opt-row.disabled { opacity: 0.45; cursor: default; }
+.opt-label {
+  font-size: 12px;
+  color: #d6d6d6;
+  margin-right: 8px;
+}
+
+/* Compact pill switch */
+.sw-track {
+  position: relative;
+  width: 32px;
+  height: 18px;
+  border-radius: 9px;
+  background: #4d4d4d;
+  border: 1px solid #5c5c5c;
+  flex-shrink: 0;
+}
+.sw-track.on {
+  background: #1473e6;
+  border-color: #2480ee;
+}
+.sw-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 6px;
+  background: #f0f0f0;
+}
+.sw-track.on .sw-thumb { left: 16px; }
+
+/* Actions */
+.actions {
+  display: flex;
+  flex-direction: column;
+  padding-top: 2px;
+}
+.btn-primary {
+  background: #1473e6;
+  border-color: #1f7ef0;
+  border-radius: 3px;
+  color: #f5f5f5;
+  font-size: 13px;
+  font-weight: normal;
+  padding: 8px 10px;
+}
+.btn-primary:hover { background: #1f80f2; border-color: #3691f7; }
+.btn-primary:active { background: #0f62c8; }
+
+.btn-secondary {
+  background: transparent;
+  border-color: #4f4f4f;
+  border-radius: 3px;
+  color: #dcdcdc;
+  font-size: 12px;
+  font-weight: normal;
+  padding: 6px 10px;
+  margin-top: 6px;
+}
+.btn-secondary:hover { background: #313131; border-color: #5c5c5c; color: #ffffff; }
+
+/* Status message */
+#msg {
+  margin-top: 10px;
+  padding: 6px 8px;
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-y: auto;
+  max-height: 130px;
+  border: 1px solid transparent;
+}
+#msg.empty { display: none; }
+#msg.info { background: #222c38; border-color: #32465e; color: #9fc3eb; }
+#msg.ok { background: #203023; border-color: #315037; color: #94d694; }
+#msg.err { background: #362222; border-color: #593535; color: #f09c9c; }
+
+/* Checklist View */
+#checklistView {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  padding: 10px 12px 12px;
+}
+.chk-header {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 3px;
+}
+.chk-title {
+  color: #ececec;
+  font-size: 12px;
+  font-weight: normal;
+}
+.chk-badge {
+  background: #1f3652;
+  border: 1px solid #2c5b91;
+  color: #8cc2ff;
+  font-size: 11px;
+  font-weight: normal;
+  padding: 1px 6px;
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+.chk-toolbar {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 7px;
+}
+.chk-doc {
+  color: #888888;
+  font-size: 11px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  margin-right: 8px;
+  flex: 1;
+  min-width: 0;
+}
+.chk-quick {
+  display: flex;
+  flex-direction: row;
+  flex-shrink: 0;
+}
+.link-btn {
+  width: auto;
+  display: inline-block;
+  background: transparent;
+  border: none;
+  color: #6db3ff;
+  font-size: 11px;
+  padding: 1px 4px;
+  border-radius: 3px;
+}
+.link-btn:hover { background: #2b394a; color: #99cbff; }
+.link-sep { color: #505050; font-size: 11px; padding: 1px 2px; }
+
+.chk-list {
+  flex: 1;
+  min-height: 80px;
+  overflow-y: auto;
+  background: #1c1c1c;
+  border: 1px solid #383838;
+  border-radius: 5px;
+  padding: 4px;
+}
+.chk-item {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  padding: 6px 8px;
+  border-radius: 4px;
+  background: #262626;
+  border: 1px solid #323232;
+  margin-bottom: 3px;
+  cursor: pointer;
+}
+.chk-item:last-child { margin-bottom: 0; }
+.chk-item:hover { background: #2e2e2e; border-color: #444444; }
+.chk-item.on { background: #1f3045; border-color: #2f6db5; }
+.chk-item.on:hover { background: #243850; border-color: #3d7ec9; }
+
+.chk-box {
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  border: 1px solid #606060;
+  background: #1a1a1a;
+  margin-right: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.chk-item.on .chk-box { background: #1473e6; border-color: #2b88f5; }
+.chk-tick { display: none; width: 9px; height: 9px; }
+.chk-item.on .chk-tick { display: block; }
+
+.chk-name {
+  flex: 1;
+  min-width: 0;
+  color: #dadada;
+  font-size: 11px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.chk-item.on .chk-name { color: #f0f6ff; }
+.chk-tag {
+  display: none;
+  background: #1473e6;
+  color: #ffffff;
+  font-size: 9px;
+  font-weight: 700;
+  padding: 1px 4px;
+  border-radius: 3px;
+  margin-left: 6px;
+  flex-shrink: 0;
+}
+.chk-item.on .chk-tag { display: block; }
+
+.chk-hint {
+  color: #888888;
+  font-size: 10px;
+  margin: 7px 0 6px;
+  text-align: center;
+}
+.chk-footer {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+}
+.chk-cancel {
+  width: 64px;
+  flex-shrink: 0;
+  background: #333333;
+  border-color: #484848;
+  color: #d6d6d6;
+  padding: 7px 6px;
+  margin-right: 6px;
+}
+.chk-cancel:hover { background: #3f3f3f; }
+.chk-confirm {
+  flex: 1;
+  width: auto;
+  padding: 7px 10px;
+}
+</style>
+</head>
+<body>
+  <div id="mainView">
+    <div class="doc-bar">
+      <div id="docDot" class="doc-dot"></div>
+      <div id="docName" class="doc-name empty">未打开文档</div>
+      <div id="docBadge" class="doc-badge">—</div>
+    </div>
+
+    <div class="panel-body">
+      <div class="section">
+        <div class="sec-label">导出目录</div>
+        <div class="path-row">
+          <div id="path" class="path-box empty">未选择文件夹</div>
+          <button id="pick" class="btn-pick">选择</button>
+        </div>
+        <div class="select-wrap">
+          <select id="recent"><option value="">最近使用…</option></select>
+        </div>
+      </div>
+
+      <div id="modeSection" class="section hidden">
+        <div class="sec-label">导出方式（当前文档无画板）</div>
+        <div id="modeSeg" class="seg">
+          <div id="modeCanvas" class="seg-btn on">整张画布</div>
+          <div id="modeGroups" class="seg-btn">顶层组</div>
+          <div id="modeSelected" class="seg-btn">选中项</div>
+        </div>
+        <div id="modeOpts" class="mode-opts hidden">
+          <div id="optSkipHidden" class="mini-chk on hidden">
+            <div class="mini-box"><svg class="mini-tick" viewBox="0 0 12 12" fill="none"><path d="M2 6.2L4.7 8.9L10 3" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+            <div class="mini-label">跳过隐藏组</div>
+          </div>
+          <div id="optTrim" class="mini-chk">
+            <div class="mini-box"><svg class="mini-tick" viewBox="0 0 12 12" fill="none"><path d="M2 6.2L4.7 8.9L10 3" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+            <div class="mini-label">裁掉透明边缘</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="section">
+        <div class="opt-row">
+          <div class="opt-label">格式</div>
+          <div id="fmtSeg" class="seg compact">
+            <div id="fmtPng" class="seg-btn on">PNG</div>
+            <div id="fmtJpg" class="seg-btn">JPG</div>
+          </div>
+        </div>
+        <div id="tagRow" class="opt-row last clickable">
+          <div class="opt-label">AI 人物标记</div>
+          <div id="tagSwitch" class="sw-track"><div class="sw-thumb"></div></div>
+        </div>
+      </div>
+
+      <div class="section last actions">
+        <div id="artboardActions">
+          <button id="all" class="btn-primary">导出全部画板</button>
+          <button id="sel" class="btn-secondary">只导出选中画板</button>
+        </div>
+        <div id="plainActions" class="hidden">
+          <button id="exportPlain" class="btn-primary">导出整张画布</button>
+        </div>
+      </div>
+
+      <div id="msg" class="empty"></div>
+    </div>
+  </div>
+
+  <div id="checklistView" class="hidden">
+    <div class="chk-header">
+      <div class="chk-title">勾选 AI 人物标记</div>
+      <div id="chkBadge" class="chk-badge">0 / 0</div>
+    </div>
+    <div class="chk-toolbar">
+      <div id="chkDoc" class="chk-doc"></div>
+      <div class="chk-quick">
+        <button id="chkAll" class="link-btn">全选</button>
+        <span class="link-sep">|</span>
+        <button id="chkNone" class="link-btn">清空</button>
+      </div>
+    </div>
+    <div id="chkList" class="chk-list"></div>
+    <div id="chkHint" class="chk-hint"></div>
+    <div class="chk-footer">
+      <button id="chkCancel" class="chk-cancel">取消</button>
+      <button id="chkConfirm" class="btn-primary chk-confirm">确认导出</button>
+    </div>
+  </div>
+
+  <script src="main.js"></script>
+</body>
+</html>
