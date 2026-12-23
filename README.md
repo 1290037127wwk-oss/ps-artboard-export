@@ -11,7 +11,7 @@
 ## 安装（无需 Creative Cloud）
 1. 下载 zip 并解压
 2. 把 `com.zhuangzhuang.artboard-export` 文件夹放到：
-   - Windows：`%AppData%\Adobe\UXP\Plugins\External\`
+   - Windows：`C:\Users\你的用户名\AppData\Roaming\Adobe\UXP\Plugins\External\`（即 `%AppData%\Adobe\UXP\Plugins\External\`，PS 25.2 实测可用；若重启后插件没出现，改放系统目录 `C:\Program Files\Common Files\Adobe\UXP\Plugins\External\`，需管理员权限，两个位置只放一份）
    - macOS：`~/Library/Application Support/Adobe/UXP/Plugins/External/`
 3. 重启 Photoshop，「增效工具 → 画板导出」
 
@@ -32,7 +32,7 @@ One-click export of Photoshop artboards to PNG/JPG. No more File → Export → 
 ## Install (no Creative Cloud needed)
 1. Download the zip from Releases and unzip
 2. Put the `com.zhuangzhuang.artboard-export` folder in:
-   - Windows: `%AppData%\Adobe\UXP\Plugins\External\`
+   - Windows: `C:\Users\<username>\AppData\Roaming\Adobe\UXP\Plugins\External\` (i.e. `%AppData%\Adobe\UXP\Plugins\External\`, tested on PS 25.2; if the plugin does not appear after restart, use the system folder `C:\Program Files\Common Files\Adobe\UXP\Plugins\External\` instead, admin required, keep only one copy)
    - macOS: `~/Library/Application Support/Adobe/UXP/Plugins/External/`
 3. Restart Photoshop, open Plugins → 画板导出 (Artboard Export)
 
