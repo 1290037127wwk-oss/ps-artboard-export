@@ -19,6 +19,13 @@
 
 要求 Photoshop 2022（23.0）以上。
 
+### Photoshop 2020 及更早（CEP 版）
+仓库里的 `com.zhuangzhuang.artboard-export-cep/` 是 CEP 版，兼容 Photoshop 2018–最新版，可与 UXP 版共存：
+1. 下载 Release 里的 CEP 版 zip 并解压
+2. 把 `com.zhuangzhuang.artboard-export-cep` 文件夹放到 `C:\Program Files (x86)\Common Files\Adobe\CEP\extensions\`（或用户目录 `AppData\Roaming\Adobe\CEP\extensions\`）
+3. 双击运行文件夹里的 `一键开启调试模式.reg`（每台电脑只需一次）
+4. 重启 Photoshop，「窗口 → 扩展功能（旧版）→ 画板导出」
+
 ---
 
 # Artboard Export (Photoshop UXP Panel)
@@ -41,3 +48,6 @@ One-click export of Photoshop artboards to PNG/JPG. No more File → Export → 
 3. Restart Photoshop, open Plugins → 画板导出 (Artboard Export)
 
 Requires Photoshop 2022 (23.0) or later.
+
+### Photoshop 2020 and earlier (CEP version)
+`com.zhuangzhuang.artboard-export-cep/` in this repo is a CEP version for Photoshop 2018 to latest, can coexist with the UXP version: unzip the CEP zip from Releases into the CEP extensions folder, run the included .reg once, restart Photoshop, open Window → Extensions (Legacy) → 画板导出.
