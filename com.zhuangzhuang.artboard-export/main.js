@@ -12,6 +12,7 @@ const $ = id => document.getElementById(id);
 
 let curFmt = "png";
 let tagAI = false;
+let skipHiddenArtboards = true;
 let plainMode = "canvas"; // "canvas" | "groups" | "selected"
 let skipHiddenGroups = true;
 let trimByMode = { groups: false, selected: true };
@@ -57,6 +58,7 @@ function setBusy(busy) {
   $("fmtSeg").classList.toggle("disabled", busy);
   $("modeSeg").classList.toggle("disabled", busy);
   $("tagRow").classList.toggle("disabled", busy);
+  $("skipHiddenAbRow").classList.toggle("disabled", busy);
   $("optSkipHidden").classList.toggle("disabled", busy);
   $("optTrim").classList.toggle("disabled", busy);
 }
@@ -68,6 +70,7 @@ function updateFormatUI() {
 
 function updateTagUI() {
   $("tagSwitch").classList.toggle("on", tagAI);
+  $("skipHiddenAbSwitch").classList.toggle("on", skipHiddenArtboards);
 }
 
 function updateModeUI() {
@@ -103,6 +106,8 @@ function refreshDocStatus() {
     badge.className = "doc-badge";
     badge.textContent = "—";
     $("modeSection").classList.add("hidden");
+    $("skipHiddenAbRow").classList.add("hidden");
+    $("tagRow").classList.add("last");
     $("artboardActions").classList.remove("hidden");
     $("plainActions").classList.add("hidden");
     $("all").textContent = "导出全部画板";
@@ -118,9 +123,14 @@ function refreshDocStatus() {
     badge.className = "doc-badge ab";
     badge.textContent = artboards.length + " 画板";
     $("modeSection").classList.add("hidden");
+    $("skipHiddenAbRow").classList.remove("hidden");
+    $("tagRow").classList.remove("last");
     $("artboardActions").classList.remove("hidden");
     $("plainActions").classList.add("hidden");
-    $("all").textContent = "导出全部画板 (" + artboards.length + ")";
+    const abExportCount = skipHiddenArtboards
+      ? artboards.filter(a => a.visible !== false).length
+      : artboards.length;
+    $("all").textContent = "导出全部画板 (" + abExportCount + ")";
     return;
   }
 
@@ -128,6 +138,8 @@ function refreshDocStatus() {
   badge.className = "doc-badge plain";
   badge.textContent = "无画板";
   $("modeSection").classList.remove("hidden");
+  $("skipHiddenAbRow").classList.add("hidden");
+  $("tagRow").classList.add("last");
   $("artboardActions").classList.add("hidden");
   $("plainActions").classList.remove("hidden");
   updateModeUI();
@@ -160,6 +172,12 @@ $("tagRow").onclick = () => {
   if (isExporting) return;
   tagAI = !tagAI;
   updateTagUI();
+};
+$("skipHiddenAbRow").onclick = () => {
+  if (isExporting) return;
+  skipHiddenArtboards = !skipHiddenArtboards;
+  updateTagUI();
+  refreshDocStatus();
 };
 
 function setPlainMode(mode) {
@@ -271,7 +289,8 @@ function isolateLayerByPath(rootLayers, path) {
       throw new Error("复制文档图层结构异常");
     }
     for (let i = currentLayers.length - 1; i >= 0; i--) {
-      currentLayers[i].visible = (i === keepIdx);
+      const show = (i === keepIdx);
+      if (currentLayers[i].visible !== show) currentLayers[i].visible = show;
     }
     if (depth < path.length - 1) {
       const next = currentLayers[keepIdx];
@@ -287,7 +306,11 @@ function collectArtboardExport(doc, onlySelected) {
     return { error: "当前文档没有画板" };
   }
   if (!onlySelected) {
-    return { mode: "artboard", trim: false, targets: artboards.map(a => ({ id: a.id, name: a.name })) };
+    const list = skipHiddenArtboards ? artboards.filter(a => a.visible !== false) : artboards;
+    if (!list.length) {
+      return { error: "画板全部处于隐藏状态，可关闭「跳过隐藏画板」后再试" };
+    }
+    return { mode: "artboard", trim: false, targets: list.map(a => ({ id: a.id, name: a.name })) };
   }
   const abIds = new Set(artboards.map(a => a.id));
   const selectedIds = new Set();
@@ -519,39 +542,70 @@ async function runExport(doc, plan, tagKeys) {
   const done = [];
   const failed = [];
   const used = new Set();
+  const timing = { dup: 0, prep: 0, save: 0, xmp: 0 };
 
   setBusy(true);
   showMsg("开始导出 " + plan.targets.length + " 张…", "info");
 
   try {
     await core.executeAsModal(async () => {
+      // Precompute layer paths and artboard rects once from source doc
+      const plans = [];
       for (const item of plan.targets) {
-        let dup = null;
+        const p = { item, layerPath: null, abRect: null, error: null };
         try {
-          let layerPath = null;
           if (plan.mode === "layer") {
-            layerPath = findLayerPath(topLayers, item.id);
-            if (!layerPath) throw new Error("未找到对应图层或图层组");
+            p.layerPath = findLayerPath(topLayers, item.id);
+            if (!p.layerPath) throw new Error("未找到对应图层或图层组");
           } else if (plan.mode === "artboard") {
             const idx = topLayers.findIndex(l => l.id === item.id);
             if (idx === -1) throw new Error("未找到对应画板");
-            layerPath = [idx];
+            p.layerPath = [idx];
+            p.abRect = await getArtboardRect(doc, item.id);
+          }
+        } catch (ePlan) {
+          p.error = ePlan.message;
+        }
+        plans.push(p);
+      }
+
+      for (let i = 0; i < plans.length; i++) {
+        const p = plans[i];
+        const item = p.item;
+        if (p.error) {
+          failed.push(item.name + "：" + p.error);
+          continue;
+        }
+        let dup = null;
+        let ownsDup = false;
+        try {
+          let work = doc;
+          if (plan.mode !== "canvas") {
+            const tDup = Date.now();
+            dup = await doc.duplicate(sanitizeFilename(item.name), false);
+            ownsDup = true;
+            work = dup;
+            timing.dup += Date.now() - tDup;
           }
 
-          dup = await doc.duplicate(item.name, false);
-
+          const tPrep = Date.now();
           if (plan.mode === "artboard") {
-            isolateLayerByPath(dup.layers, layerPath);
-            await dup.mergeVisibleLayers();
-            const r = await getArtboardRect(doc, item.id);
-            await dup.crop({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
+            isolateLayerByPath(work.layers, p.layerPath);
+            // Collapse visible artboard into a flat pixel layer so pasteboard bounds never leak into crop/saveAs
+            await work.mergeVisibleLayers();
+            await work.crop({
+              left: Math.round(p.abRect.left),
+              top: Math.round(p.abRect.top),
+              right: Math.round(p.abRect.right),
+              bottom: Math.round(p.abRect.bottom)
+            });
           } else if (plan.mode === "layer") {
-            isolateLayerByPath(dup.layers, layerPath);
+            isolateLayerByPath(work.layers, p.layerPath);
             if (plan.trim) {
-              await dup.trim(TRIM_TRANSPARENT, true, true, true, true);
+              await work.trim(TRIM_TRANSPARENT, true, true, true, true);
             }
           }
-          // plan.mode === "canvas": keep doc visibility and canvas size as-is
+          timing.prep += Date.now() - tPrep;
 
           const base = sanitizeFilename(item.name);
           let safe = base;
@@ -563,22 +617,32 @@ async function runExport(doc, plan, tagKeys) {
           used.add(outName.toLowerCase());
 
           const file = await folder.createFile(outName, { overwrite: true });
-          showMsg("正在导出 " + outName + " …", "info");
+          showMsg("正在导出 " + (i + 1) + "/" + plans.length + "：" + outName + " …", "info");
+          const tSave = Date.now();
           if (fmt === "png") {
-            await dup.saveAs.png(file, { compression: 6 }, true);
+            await work.saveAs.png(file, { compression: 6 }, true);
           } else {
-            await dup.saveAs.jpg(file, { quality: 12 }, true);
+            await work.saveAs.jpg(file, { quality: 12 }, true);
           }
+          timing.save += Date.now() - tSave;
 
           if (tagKeys && tagKeys.has(targetKey(item))) {
-            writeAITag(file.nativePath);
+            const tXmp = Date.now();
+            try {
+              writeAITag(file.nativePath);
+            } catch (eXmp) {
+              timing.xmp += Date.now() - tXmp;
+              failed.push(outName + "（图片已保存，但 AI 标记写入失败：" + eXmp.message + "）");
+              continue;
+            }
+            timing.xmp += Date.now() - tXmp;
           }
           done.push(outName);
         } catch (e) {
           failed.push(item.name + "：" + e.message);
         } finally {
-          if (dup) {
-            try { await dup.closeWithoutSaving(); } catch (e) {}
+          if (dup && ownsDup) {
+            try { await dup.closeWithoutSaving(); } catch (eClose) {}
           }
         }
       }
@@ -592,6 +656,8 @@ async function runExport(doc, plan, tagKeys) {
   }
 
   let msg = "导出完成 " + done.length + " 张" + (done.length ? "：\n" + done.join("\n") : "");
+  const totalMs = timing.dup + timing.prep + timing.save + timing.xmp;
+  msg += "\n耗时 " + (totalMs / 1000).toFixed(1) + "s（复制 " + (timing.dup / 1000).toFixed(1) + " / 裁切 " + (timing.prep / 1000).toFixed(1) + " / 保存 " + (timing.save / 1000).toFixed(1) + (timing.xmp ? " / XMP " + (timing.xmp / 1000).toFixed(1) : "") + "）";
   if (failed.length) {
     msg += "\n失败 " + failed.length + " 张：\n" + failed.join("\n");
     showMsg(msg, "err");
