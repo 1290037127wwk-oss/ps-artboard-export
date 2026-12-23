@@ -7,6 +7,8 @@
 - 选择导出文件夹，记住最近使用的 8 个
 - PNG（无损）/ JPG（最高品质）切换
 - 按画板名命名，同名自动加后缀
+- 无画板文档三种导出模式：整张画布 / 顶层图层组逐组导出 / 选中图层或组
+- AI 人物标记：勾选清单逐张勾选，自动写入亚马逊要求的 `contains-synthetic-performer` 关键词（XMP dc:subject）
 
 ## 安装（无需 Creative Cloud）
 1. 下载 zip 并解压
@@ -28,6 +30,8 @@ One-click export of Photoshop artboards to PNG/JPG. No more File → Export → 
 - Pick an export folder, remembers your 8 most recent folders
 - PNG (lossless) / JPG (max quality) toggle
 - Files named after artboards, duplicates auto-suffixed
+- No-artboard documents: whole canvas / top-level groups / selected layer or group
+- AI performer tagging: per-image checklist writes Amazon's `contains-synthetic-performer` keyword (XMP dc:subject)
 
 ## Install (no Creative Cloud needed)
 1. Download the zip from Releases and unzip
