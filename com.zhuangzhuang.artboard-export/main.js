@@ -10,7 +10,21 @@ const CHECK_SVG = '<svg class="chk-tick" viewBox="0 0 12 12" fill="none" xmlns="
 
 const $ = id => document.getElementById(id);
 
-let curFmt = "png";
+function loadFormat() {
+  try {
+    return localStorage.getItem("fmt") === "jpg" ? "jpg" : "png";
+  } catch (e) {
+    return "png";
+  }
+}
+
+function setFormat(fmt) {
+  curFmt = fmt === "jpg" ? "jpg" : "png";
+  try { localStorage.setItem("fmt", curFmt); } catch (e) {}
+  updateFormatUI();
+}
+
+let curFmt = loadFormat();
 let tagAI = false;
 let skipHiddenArtboards = true;
 let plainMode = "canvas"; // "canvas" | "groups" | "selected"
@@ -165,8 +179,8 @@ function scheduleRefresh() {
 }
 
 // Event handlers
-$("fmtPng").onclick = () => { if (!isExporting) { curFmt = "png"; updateFormatUI(); } };
-$("fmtJpg").onclick = () => { if (!isExporting) { curFmt = "jpg"; updateFormatUI(); } };
+$("fmtPng").onclick = () => { if (!isExporting) setFormat("png"); };
+$("fmtJpg").onclick = () => { if (!isExporting) setFormat("jpg"); };
 
 $("tagRow").onclick = () => {
   if (isExporting) return;
@@ -219,6 +233,24 @@ function refreshRecent() {
   });
 }
 
+async function entryExists(entry) {
+  if (!entry || typeof entry.getMetadata !== "function") return false;
+  try {
+    await entry.getMetadata();
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+function clearFolderUI() {
+  folder = null;
+  const pathEl = $("path");
+  pathEl.textContent = "未选择文件夹";
+  pathEl.title = "";
+  pathEl.classList.add("empty");
+}
+
 async function setFolder(entry) {
   folder = entry;
   const pathEl = $("path");
@@ -259,6 +291,10 @@ $("recent").onchange = async e => {
   if (!item) return;
   try {
     const entry = await fs.getEntryForPersistentToken(item.token);
+    if (!(await entryExists(entry))) {
+      showMsg("这个文件夹已不存在或已被删除，请重新选择", "err");
+      return;
+    }
     await setFolder(entry);
     showMsg("");
   } catch (err) {
@@ -537,6 +573,11 @@ async function runExport(doc, plan, tagKeys) {
     showMsg("请先选择导出文件夹", "err");
     return;
   }
+  if (!(await entryExists(folder))) {
+    clearFolderUI();
+    showMsg("导出文件夹已不存在或已被删除，请重新选择", "err");
+    return;
+  }
   const fmt = curFmt;
   const topLayers = Array.from(doc.layers);
   const done = [];
@@ -626,6 +667,10 @@ async function runExport(doc, plan, tagKeys) {
           }
           timing.save += Date.now() - tSave;
 
+          if (!(await entryExists(file))) {
+            throw new Error("文件未写入磁盘，请检查导出文件夹是否存在");
+          }
+
           if (tagKeys && tagKeys.has(targetKey(item))) {
             const tXmp = Date.now();
             try {
@@ -672,6 +717,11 @@ async function startExport(collector) {
     showMsg("请先选择导出文件夹", "err");
     return;
   }
+  if (!(await entryExists(folder))) {
+    clearFolderUI();
+    showMsg("导出文件夹已不存在或已被删除，请重新选择", "err");
+    return;
+  }
   const doc = app.activeDocument;
   if (!doc) {
     showMsg("没有打开的文档", "err");
@@ -701,7 +751,9 @@ updateModeUI();
 refreshRecent();
 refreshDocStatus();
 if (recent.length) {
-  fs.getEntryForPersistentToken(recent[0].token).then(setFolder).catch(() => {});
+  fs.getEntryForPersistentToken(recent[0].token).then(async entry => {
+    if (await entryExists(entry)) await setFolder(entry);
+  }).catch(() => {});
 }
 
 // Keep doc status bar synced with Photoshop
